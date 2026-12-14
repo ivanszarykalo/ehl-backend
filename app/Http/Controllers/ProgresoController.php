@@ -42,7 +42,7 @@ class ProgresoController extends Controller
      * Obtener el progreso del usuario en un curso
      * GET /api/cursos/{id}/progreso
      */
-    public function progresoCurso(Request $request, $cursoId)
+        public function progresoCurso(Request $request, $cursoId)
     {
         $user = $request->user();
         $curso = Curso::findOrFail($cursoId);
@@ -54,27 +54,29 @@ class ProgresoController extends Controller
             ], 403);
         }
 
-        // Cargar módulos y lecciones
-        $curso->load(['modulos.lecciones']);
+        // Obtener todas las lecciones del curso
+        $lecciones = $curso->modulos()->with('lecciones')->get()
+            ->pluck('lecciones')
+            ->flatten();
 
-        // Contar lecciones totales
-        $totalLecciones = 0;
-        foreach ($curso->modulos as $modulo) {
-            $totalLecciones += $modulo->lecciones->count();
-        }
-
-        // Contar lecciones vistas
-        $leccionesVistas = Progreso::where('user_id', $user->id)
-            ->whereIn('leccion_id', $curso->modulos->flatMap->lecciones->pluck('id'))
+        // Obtener las lecciones vistas por el usuario
+        $vistas = Progreso::where('user_id', $user->id)
+            ->whereIn('leccion_id', $lecciones->pluck('id'))
             ->where('visto', true)
-            ->count();
+            ->pluck('leccion_id')
+            ->toArray();
+
+        // Armar el listado de lecciones con su estado
+        $progreso = $lecciones->map(function ($leccion) use ($vistas) {
+            return [
+                'id' => $leccion->id,
+                'vista' => in_array($leccion->id, $vistas),
+            ];
+        });
 
         return response()->json([
-            'curso' => $curso->titulo,
-            'total_lecciones' => $totalLecciones,
-            'lecciones_vistas' => $leccionesVistas,
-            'porcentaje' => $totalLecciones > 0 ? round(($leccionesVistas / $totalLecciones) * 100) : 0,
-            'modulos' => $curso->modulos
+            'curso_id' => (int) $cursoId,
+            'lecciones' => $progreso,
         ]);
     }
     /**
